@@ -1,0 +1,70 @@
+name: Build NexGen Pro Hybrid APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build React/Vite & Pack Hybrid (Offline + Online) APK
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          VITE_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          npm install --legacy-peer-deps
+          npx vite build --base=./
+
+          mkdir -p /tmp/cap_app && cd /tmp/cap_app
+          npm init -y
+          npm install @capacitor/core @capacitor/cli @capacitor/android
+          mkdir -p www
+          cp -r "$GITHUB_WORKSPACE/dist/"* www/
+
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.aryan.nexgenpro",
+            "appName": "NexGen Pro",
+            "webDir": "www",
+            "server": {
+              "androidScheme": "https",
+              "cleartext": true
+            }
+          }
+          EOF
+
+          npx cap add android
+          npx cap sync android
+
+          sed -i 's/<application/<application android:usesCleartextTraffic="true"/g' android/app/src/main/AndroidManifest.xml
+
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk /tmp/NexGen-Pro.apk
+
+      - name: Upload Ready APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NexGen-Pro-APK
+          path: /tmp/NexGen-Pro.apk

@@ -24,22 +24,30 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Build React/Vite & Pack Hybrid (Offline + Online) APK
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           VITE_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
+          PKG_FILE=$(find . -maxdepth 2 -name "package.json" -not -path "./node_modules/*" | head -n 1)
+          if [ -z "$PKG_FILE" ]; then
+            echo "Error: package.json nahi mila!"
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$PKG_FILE")
+          cd "$PROJECT_DIR"
+
           npm install --legacy-peer-deps
           npx vite build --base=./
+
+          DIST_PATH="$(pwd)/dist"
 
           mkdir -p /tmp/cap_app && cd /tmp/cap_app
           npm init -y
           npm install @capacitor/core @capacitor/cli @capacitor/android
           mkdir -p www
-          cp -r "$GITHUB_WORKSPACE/dist/"* www/
+          cp -r "$DIST_PATH/"* www/
 
           cat << 'EOF' > capacitor.config.json
           {
@@ -57,6 +65,8 @@ jobs:
           npx cap sync android
 
           sed -i 's/<application/<application android:usesCleartextTraffic="true"/g' android/app/src/main/AndroidManifest.xml
+
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
 
           cd android
           chmod +x gradlew
